@@ -1,3 +1,211 @@
-from django.shortcuts import render
+from rest_framework import viewsets, status, permissions
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
+from django.contrib.auth.models import User
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+from playground.models import Collection, Request, Execution, Category, CollectionCategory
+from .serializers import (
+    CollectionSerializer, CollectionListSerializer,
+    RequestSerializer, RequestListSerializer,
+    ExecutionSerializer, ExecutionCreateSerializer,
+    CategorySerializer, UserSerializer,
+    RequestExecuteSerializer, CollectionCategorySerializer
+)
+from .services import RequestExecutionService
+import logging
 
-# Create your views here.
+logger = logging.getLogger(__name__)
+
+
+class StandardResultsSetPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
+class CollectionViewSet(viewsets.ModelViewSet):
+    serializer_class = CollectionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['is_public', 'owner']
+    search_fields = ['name', 'description', 'tags']
+    ordering_fields = ['created_at', 'updated_at', 'name']
+    ordering = ['-created_at']
+
+    def get_queryset(self):
+        user = self.request.user
+        if self.action == 'list':
+            return Collection.objects.filter(owner=user).prefetch_related('requests')
+        return Collection.objects.filter(owner=user)
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return CollectionListSerializer
+        return CollectionSerializer
+
+    @action(detail=True, methods=['get'])
+    def requests(self, request, pk=None):
+        collection = self.get_object()
+        requests = collection.requests.all()
+        
+        search = request.query_params.get('search')
+        if search:
+            requests = requests.filter(name__icontains=search)
+        
+        serializer = RequestListSerializer(requests, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        collection = self.get_object()
+        new_collection = Collection.objects.create(
+            name=f"{collection.name} (Copy)",
+            description=collection.description,
+            owner=request.user,
+            tags=collection.tags
+        )
+        
+        for req in collection.requests.all():
+            Request.objects.create(
+                collection=new_collection,
+                name=req.name,
+                description=req.description,
+                method=req.method,
+                url=req.url,
+                headers=req.headers,
+                query_params=req.query_params,
+                body=req.body,
+                order=req.order,
+                notes=req.notes,
+                tags=req.tags
+            )
+        
+        serializer = self.get_serializer(new_collection)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class RequestViewSet(viewsets.ModelViewSet):
+    serializer_class = RequestSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['method', 'collection']
+    search_fields = ['name', 'url', 'description', 'tags']
+    ordering_fields = ['created_at', 'updated_at', 'name', 'order']
+    ordering = ['order', 'created_at']
+
+    def get_queryset(self):
+        return Request.objects.filter(collection__owner=self.request.user).select_related('collection')
+
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return RequestListSerializer
+        return RequestSerializer
+
+    @action(detail=True, methods=['post'])
+    def execute(self, request, pk=None):
+        request_obj = self.get_object()
+        serializer = RequestExecuteSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            service = RequestExecutionService()
+            execution = service.execute_request(
+                request_obj=request_obj,
+                user=request.user,
+                override_headers=serializer.validated_data.get('headers', {}),
+                override_params=serializer.validated_data.get('query_params', {}),
+                override_body=serializer.validated_data.get('body', ''),
+                timeout=serializer.validated_data.get('timeout', 30)
+            )
+            
+            exec_serializer = ExecutionSerializer(execution)
+            return Response(exec_serializer.data, status=status.HTTP_201_CREATED)
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['get'])
+    def history(self, request, pk=None):
+        request_obj = self.get_object()
+        executions = request_obj.executions.all()[:50]
+        serializer = ExecutionSerializer(executions, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        original_request = self.get_object()
+        new_request = Request.objects.create(
+            collection=original_request.collection,
+            name=f"{original_request.name} (Copy)",
+            description=original_request.description,
+            method=original_request.method,
+            url=original_request.url,
+            headers=original_request.headers,
+            query_params=original_request.query_params,
+            body=original_request.body,
+            notes=original_request.notes,
+            tags=original_request.tags
+        )
+        
+        serializer = self.get_serializer(new_request)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class ExecutionViewSet(viewsets.ModelViewSet):
+    serializer_class = ExecutionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['status', 'status_code', 'request']
+    search_fields = ['request__name', 'error_message']
+    ordering_fields = ['executed_at', 'response_time', 'status_code']
+    ordering = ['-executed_at']
+    http_method_names = ['get', 'post', 'delete']
+
+    def get_queryset(self):
+        return Execution.objects.filter(
+            request__collection__owner=self.request.user
+        ).select_related('request', 'user')
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return ExecutionCreateSerializer
+        return ExecutionSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            request_obj = serializer.validated_data['request']
+            service = RequestExecutionService()
+            execution = service.execute_request(request_obj, request.user)
+            
+            exec_serializer = ExecutionSerializer(execution)
+            return Response(exec_serializer.data, status=status.HTTP_201_CREATED)
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CategoryViewSet(viewsets.ModelViewSet):
+    queryset = Category.objects.all()
+    serializer_class = CategorySerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [SearchFilter, OrderingFilter]
+    search_fields = ['name', 'description']
+    ordering_fields = ['name', 'created_at']
+    ordering = ['name']
+
+
+class UserViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = User.objects.all()
+    serializer_class = UserSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [SearchFilter]
+    search_fields = ['username', 'email', 'first_name', 'last_name']
+
+    @action(detail=False, methods=['get'])
+    def me(self, request):
+        serializer = self.get_serializer(request.user)
+        return Response(serializer.data)
