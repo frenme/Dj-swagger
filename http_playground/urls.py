@@ -33,11 +33,16 @@ schema_view = get_schema_view(
     permission_classes=[permissions.AllowAny],
 )
 
+from playground.views import CustomLoginView, CustomLogoutView
+
 urlpatterns = [
+    path('', include('playground.urls')),
     path('admin/', admin.site.urls),
     path('api/v1/', include('api.urls')),
     path('api/auth/', include('rest_framework.urls')),
     path('swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
     path('redoc/', schema_view.with_ui('redoc', cache_timeout=0), name='schema-redoc'),
     path('swagger.json', schema_view.without_ui(cache_timeout=0), name='schema-json'),
+    path('login/', CustomLoginView.as_view(), name='login'),
+    path('logout/', CustomLogoutView.as_view(), name='logout'),
 ]

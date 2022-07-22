@@ -1,0 +1,113 @@
+{% extends 'playground/base.html' %}
+
+{% block title %}Welcome - HTTP Playground{% endblock %}
+
+{% block content %}
+<div class="hero-section py-5 mb-5" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 1rem;">
+    <div class="container text-center">
+        <h1 class="display-4 fw-bold mb-4">
+            <i class="fas fa-code"></i> HTTP Playground
+        </h1>
+        <p class="lead mb-4">
+            Your all-in-one platform for testing, organizing, and managing HTTP requests
+        </p>
+        <p class="mb-4">
+            Create collections, execute requests, track history, and generate API documentation - all in one place!
+        </p>
+        <a href="{% url 'login' %}" class="btn btn-light btn-lg px-5">
+            <i class="fas fa-rocket"></i> Get Started
+        </a>
+    </div>
+</div>
+
+<div class="row mb-5">
+    <div class="col-md-4 mb-4">
+        <div class="card h-100 text-center">
+            <div class="card-body">
+                <div class="mb-3">
+                    <i class="fas fa-folder-open fa-3x text-primary"></i>
+                </div>
+                <h5 class="card-title">Organize Collections</h5>
+                <p class="card-text">
+                    Group your HTTP requests into organized collections with tags, categories, and descriptions.
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4 mb-4">
+        <div class="card h-100 text-center">
+            <div class="card-body">
+                <div class="mb-3">
+                    <i class="fas fa-play-circle fa-3x text-success"></i>
+                </div>
+                <h5 class="card-title">Execute Requests</h5>
+                <p class="card-text">
+                    Send HTTP requests directly from your browser with full control over headers, parameters, and body.
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4 mb-4">
+        <div class="card h-100 text-center">
+            <div class="card-body">
+                <div class="mb-3">
+                    <i class="fas fa-history fa-3x text-info"></i>
+                </div>
+                <h5 class="card-title">Track History</h5>
+                <p class="card-text">
+                    Keep track of all your request executions with detailed response information and timing data.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-5">
+    <div class="col-md-6 mb-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    <i class="fas fa-book text-primary"></i> API Documentation
+                </h5>
+                <p class="card-text">
+                    Automatically generate Swagger/OpenAPI documentation for your collections and share them with your team.
+                </p>
+                <a href="/swagger/" class="btn btn-outline-primary" target="_blank">
+                    <i class="fas fa-external-link-alt"></i> View API Docs
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 mb-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    <i class="fas fa-filter text-warning"></i> Advanced Filtering
+                </h5>
+                <p class="card-text">
+                    Find what you need quickly with powerful search and filtering capabilities across all your requests and executions.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card bg-light">
+            <div class="card-body text-center">
+                <h5 class="card-title">Ready to start testing?</h5>
+                <p class="card-text">
+                    Join thousands of developers using HTTP Playground to streamline their API testing workflow.
+                </p>
+                <a href="{% url 'login' %}" class="btn btn-primary btn-lg">
+                    <i class="fas fa-sign-in-alt"></i> Sign In Now
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
