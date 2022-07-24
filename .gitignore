@@ -43,3 +43,17 @@ db.sqlite3-journal
 *.swp
 *.swo
 *~
+
+# Static files
+staticfiles/
+static/
+
+# Docker
+.dockerignore
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# Media files
+media/
