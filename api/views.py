@@ -86,6 +86,37 @@ class CollectionViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(new_collection)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=['get'])
+    def stats(self, request, pk=None):
+        collection = self.get_object()
+        from django.db.models import Count, Avg
+        
+        stats = {
+            'total_requests': collection.requests.count(),
+            'requests_by_method': collection.requests.values('method').annotate(count=Count('method')),
+            'total_executions': Execution.objects.filter(request__collection=collection).count(),
+            'successful_executions': Execution.objects.filter(
+                request__collection=collection, 
+                status='success'
+            ).count(),
+            'failed_executions': Execution.objects.filter(
+                request__collection=collection, 
+                status='error'
+            ).count(),
+            'avg_response_time': Execution.objects.filter(
+                request__collection=collection,
+                status='success',
+                response_time__isnull=False
+            ).aggregate(avg_time=Avg('response_time'))['avg_time'] or 0,
+            'recent_executions': Execution.objects.filter(
+                request__collection=collection
+            ).order_by('-executed_at')[:10].values(
+                'id', 'status', 'status_code', 'response_time', 'executed_at'
+            )
+        }
+        
+        return Response(stats)
+
 
 class RequestViewSet(viewsets.ModelViewSet):
     serializer_class = RequestSerializer
@@ -111,18 +142,36 @@ class RequestViewSet(viewsets.ModelViewSet):
         serializer = RequestExecuteSerializer(data=request.data)
         
         if serializer.is_valid():
-            service = RequestExecutionService()
-            execution = service.execute_request(
-                request_obj=request_obj,
-                user=request.user,
-                override_headers=serializer.validated_data.get('headers', {}),
-                override_params=serializer.validated_data.get('query_params', {}),
-                override_body=serializer.validated_data.get('body', ''),
-                timeout=serializer.validated_data.get('timeout', 30)
-            )
+            async_execution = request.data.get('async', False)
             
-            exec_serializer = ExecutionSerializer(execution)
-            return Response(exec_serializer.data, status=status.HTTP_201_CREATED)
+            if async_execution:
+                from .tasks import execute_request_async
+                task = execute_request_async.delay(
+                    request_obj.id,
+                    request.user.id,
+                    serializer.validated_data.get('headers', {}),
+                    serializer.validated_data.get('query_params', {}),
+                    serializer.validated_data.get('body', ''),
+                    serializer.validated_data.get('timeout', 30)
+                )
+                return Response({
+                    'task_id': task.id,
+                    'status': 'pending',
+                    'message': 'Request execution started asynchronously'
+                }, status=status.HTTP_202_ACCEPTED)
+            else:
+                service = RequestExecutionService()
+                execution = service.execute_request(
+                    request_obj=request_obj,
+                    user=request.user,
+                    override_headers=serializer.validated_data.get('headers', {}),
+                    override_params=serializer.validated_data.get('query_params', {}),
+                    override_body=serializer.validated_data.get('body', ''),
+                    timeout=serializer.validated_data.get('timeout', 30)
+                )
+                
+                exec_serializer = ExecutionSerializer(execution)
+                return Response(exec_serializer.data, status=status.HTTP_201_CREATED)
         
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
