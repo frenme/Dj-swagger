@@ -186,5 +186,13 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 
+# Celery Beat Configuration
+CELERY_BEAT_SCHEDULE = {
+    'cleanup-old-executions': {
+        'task': 'api.tasks.cleanup_old_executions',
+        'schedule': 86400.0,  # Run daily
+    },
+}
+
 # Redis settings
 REDIS_URL = env('REDIS_URL', default='redis://localhost:6379/0')
