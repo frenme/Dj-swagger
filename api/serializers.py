@@ -130,11 +130,21 @@ class RequestExecuteSerializer(serializers.Serializer):
     query_params = serializers.JSONField(required=False, default=dict)
     body = serializers.CharField(required=False, default='', allow_blank=True)
     timeout = serializers.IntegerField(required=False, default=30, min_value=1, max_value=300)
+    async_execution = serializers.BooleanField(required=False, default=False)
 
     def validate_timeout(self, value):
         if value > 300:
             raise serializers.ValidationError("Timeout cannot exceed 300 seconds.")
         return value
+    
+    def validate_headers(self, value):
+        from playground.utils import sanitize_headers
+        return sanitize_headers(value)
+
+
+class CollectionExportSerializer(serializers.Serializer):
+    format = serializers.ChoiceField(choices=['json', 'yaml'], default='json')
+    include_history = serializers.BooleanField(default=False)
 
 
 class CollectionCategorySerializer(serializers.ModelSerializer):

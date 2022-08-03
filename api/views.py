@@ -11,7 +11,8 @@ from .serializers import (
     RequestSerializer, RequestListSerializer,
     ExecutionSerializer, ExecutionCreateSerializer,
     CategorySerializer, UserSerializer,
-    RequestExecuteSerializer, CollectionCategorySerializer
+    RequestExecuteSerializer, CollectionCategorySerializer,
+    CollectionExportSerializer
 )
 from .services import RequestExecutionService
 import logging
@@ -116,6 +117,61 @@ class CollectionViewSet(viewsets.ModelViewSet):
         }
         
         return Response(stats)
+
+    @action(detail=True, methods=['post'])
+    def export(self, request, pk=None):
+        collection = self.get_object()
+        serializer = CollectionExportSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            format_type = serializer.validated_data.get('format', 'json')
+            include_history = serializer.validated_data.get('include_history', False)
+            
+            export_data = {
+                'collection': {
+                    'name': collection.name,
+                    'description': collection.description,
+                    'tags': collection.tags,
+                    'created_at': collection.created_at.isoformat(),
+                },
+                'requests': []
+            }
+            
+            for req in collection.requests.all():
+                request_data = {
+                    'name': req.name,
+                    'description': req.description,
+                    'method': req.method,
+                    'url': req.url,
+                    'headers': req.headers,
+                    'query_params': req.query_params,
+                    'body': req.body,
+                    'notes': req.notes,
+                    'tags': req.tags,
+                    'order': req.order,
+                }
+                
+                if include_history:
+                    request_data['executions'] = list(req.executions.all()[:10].values(
+                        'status', 'status_code', 'response_time', 'executed_at'
+                    ))
+                
+                export_data['requests'].append(request_data)
+            
+            if format_type == 'yaml':
+                import yaml
+                content = yaml.dump(export_data, default_flow_style=False)
+                content_type = 'application/x-yaml'
+            else:
+                import json
+                content = json.dumps(export_data, indent=2, default=str)
+                content_type = 'application/json'
+            
+            response = Response(content, content_type=content_type)
+            response['Content-Disposition'] = f'attachment; filename="{collection.name}.{format_type}"'
+            return response
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class RequestViewSet(viewsets.ModelViewSet):
